@@ -350,6 +350,9 @@ class Pipsolar : public uart::UARTDevice, public PollingComponent {
   static const uint8_t UNSUPPORTED_AFTER_INTERVALS = 3;
   // Like SolarPower, a poll the inverter refuses is tried at most this often per update
   static const uint8_t POLL_ATTEMPTS_MAX = 3;
+  // Replies get lost now and then while the inverter runs, so the mode name is only cleared after
+  // this many missed ^P006MOD polls in a row
+  static const uint8_t MODE_MISSED_POLLS_MAX = 3;
 
   void add_polling_command_(const char *command, ENUMPollingCommand id,
                             PollSchedule schedule = PollSchedule::EVERY_UPDATE);
@@ -461,6 +464,8 @@ class Pipsolar : public uart::UARTDevice, public PollingComponent {
   // The inverter replied to a poll or command (answer or ^0) since the slow interval began.
   // Without that, a failed SLOW or ONCE poll says nothing about whether it is supported.
   bool replied_this_interval_ = false;
+  // Missed ^P006MOD polls since its last reply, at most MODE_MISSED_POLLS_MAX
+  uint8_t mode_missed_polls_ = 0;
   uint8_t state_ = 0;  // STATE_IDLE
   enum State {
     STATE_IDLE = 0,

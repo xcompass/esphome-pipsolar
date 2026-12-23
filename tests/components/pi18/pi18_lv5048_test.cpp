@@ -842,7 +842,7 @@ TEST(Pi18Lv5048Test, AnsweredPollIsDecoded) {
 
 // An inverter left in standby powers off at dusk and stops answering. Its last mode (often 7,
 // "Unknown mode", sent just before it powers off) must not stay on show all night.
-TEST(Pi18Lv5048Test, UnansweredModePollClearsTheMode) {
+TEST(Pi18Lv5048Test, UnansweredModePollsClearTheMode) {
   FakeUart uart;
   TestablePipsolar inv;
   inv.set_uart_parent(&uart);
@@ -858,12 +858,45 @@ TEST(Pi18Lv5048Test, UnansweredModePollClearsTheMode) {
   ASSERT_STREQ(mode.state.c_str(), "Battery mode");
 
   inv.update();
-  for (int i = 0; i < 4; i++) {  // the next ^P006MOD times out
+  for (int i = 0; i < 12; i++) {  // every ^P006MOD from here on times out
     delay(2);
     inv.loop();
   }
   EXPECT_EQ(mode.state, "");
   EXPECT_TRUE(std::isnan(mode_id.state));
+}
+
+// A reply is lost now and then while the inverter runs. That must not blank the mode name.
+TEST(Pi18Lv5048Test, ModeNameIsClearedByTheThirdMissedPollInARow) {
+  TestablePipsolar inv;
+  text_sensor::TextSensor mode;
+  sensor::Sensor mode_id;
+  inv.set_device_mode(&mode);
+  inv.set_device_mode_id(&mode_id);
+  inv.handle_p006mod_("^D00503");
+
+  inv.handle_poll_error_(POLLING_P006MOD);
+  EXPECT_EQ(mode.state, "Battery mode");
+  EXPECT_TRUE(std::isnan(mode_id.state));  // a number is unknown at once, like the other sensors
+  inv.handle_poll_error_(POLLING_P006MOD);
+  EXPECT_EQ(mode.state, "Battery mode");
+  inv.handle_poll_error_(POLLING_P006MOD);
+  EXPECT_EQ(mode.state, "");
+
+  inv.handle_p006mod_("^D00501");
+  EXPECT_EQ(mode.state, "Standby mode");
+}
+
+TEST(Pi18Lv5048Test, AnsweredModePollRestartsTheMissedPollCount) {
+  TestablePipsolar inv;
+  text_sensor::TextSensor mode;
+  inv.set_device_mode(&mode);
+  for (int i = 0; i < 5; i++) {
+    inv.handle_p006mod_("^D00503");
+    inv.handle_poll_error_(POLLING_P006MOD);
+    inv.handle_poll_error_(POLLING_P006MOD);
+    EXPECT_EQ(mode.state, "Battery mode");
+  }
 }
 
 // An inverter answers a query it doesn't support with ^0. That is a refusal, not
